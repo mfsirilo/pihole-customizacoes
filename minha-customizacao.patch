@@ -1,0 +1,519 @@
+diff --git a/queries.lp b/queries.lp
+old mode 100644
+new mode 100755
+index dd07cfd..67319f9
+--- a/queries.lp
++++ b/queries.lp
+@@ -71,26 +71,10 @@ mg.include('scripts/lua/header_authenticated.lp','r')
+                     </div>
+                 </div>
+                 <div class="row">
+-                    <div class="col-lg-3 col-md-4 col-sm-6 col-xs-12">
++                    <div class="col-lg-4 col-md-4 col-sm-6 col-xs-12">
+                         <div class="form-group">
+-                            <label>Domain*</label>
+-                            <select id="domain_filter" class="form-control" placeholder="">
+-                                <option disabled selected>Loading...</option>
+-                            </select>
+-                        </div>
+-                    </div>
+-                    <div class="col-lg-3 col-md-4 col-sm-6 col-xs-12">
+-                        <div class="form-group">
+-                            <label>Client (by IP)*</label>
+-                            <select id="client_ip_filter" class="form-control" placeholder="">
+-                                <option disabled selected>Loading...</option>
+-                            </select>
+-                        </div>
+-                    </div>
+-                    <div class="col-lg-3 col-md-4 col-sm-6 col-xs-12">
+-                        <div class="form-group">
+-                            <label>Client (by name)*</label>
+-                            <select id="client_name_filter" class="form-control" placeholder="">
++                            <label>Upstream*</label>
++                            <select id="upstream_filter" class="form-control" placeholder="">
+                                 <option disabled selected>Loading...</option>
+                             </select>
+                         </div>
+@@ -103,7 +87,7 @@ mg.include('scripts/lua/header_authenticated.lp','r')
+                             </select>
+                         </div>
+                     </div>
+-                    <div class="col-lg-3 col-md-4 col-sm-6 col-xs-12">
++                    <div class="col-lg-4 col-md-4 col-sm-6 col-xs-12">
+                         <div class="form-group">
+                             <label>Type</label>
+                             <select id="type_filter" class="form-control" placeholder="">
+@@ -111,7 +95,7 @@ mg.include('scripts/lua/header_authenticated.lp','r')
+                             </select>
+                         </div>
+                     </div>
+-                    <div class="col-lg-3 col-md-4 col-sm-6 col-xs-12">
++                    <div class="col-lg-4 col-md-4 col-sm-6 col-xs-12">
+                         <div class="form-group">
+                             <label>Status</label>
+                             <select id="status_filter" class="form-control" placeholder="">
+@@ -119,7 +103,7 @@ mg.include('scripts/lua/header_authenticated.lp','r')
+                             </select>
+                         </div>
+                     </div>
+-                    <div class="col-lg-3 col-md-4 col-sm-6 col-xs-12">
++                    <div class="col-lg-4 col-md-4 col-sm-6 col-xs-12">
+                         <div class="form-group">
+                             <label>Reply</label>
+                             <select id="reply_filter" class="form-control" placeholder="">
+@@ -127,7 +111,7 @@ mg.include('scripts/lua/header_authenticated.lp','r')
+                             </select>
+                         </div>
+                     </div>
+-                    <div class="col-lg-3 col-md-4 col-sm-6 col-xs-12">
++                    <div class="col-lg-4 col-md-4 col-sm-6 col-xs-12">
+                         <div class="form-group">
+                             <label>DNSSEC status</label>
+                             <select id="dnssec_filter" class="form-control" placeholder="">
+@@ -155,12 +139,49 @@ mg.include('scripts/lua/header_authenticated.lp','r')
+             <div class="box-header with-border">
+                 <h3 class="box-title">Recent Queries</h3>
+                 <div class="pull-right align-click-options">
+-                    <span><input type="checkbox" id="live"><label for="live">Live update</label></span>
++                    <span style="display:inline-block;">
++                        <select id="refresh-interval" class="form-control input-sm" style="display:inline-block; width:auto; margin-right:5px;">
++                            <option value="1000">1s</option>
++                            <option value="3000">3s</option>
++                            <option value="5000">5s</option>
++                            <option value="10000">10s</option>
++                        </select>
++                    </span>
++                    <span><input type="checkbox" id="live" checked><label for="live">Live update</label></span>
+                     <button type="button" id="refresh" class="btn btn-sm btn-info btn-flat">Refresh</button>
++                    <button type="button" id="btn-export" class="btn btn-sm btn-default btn-flat" style="margin-left: 5px;">
++                        <i class="fa fa-download"></i> Export
++                    </button>
+                 </div>
+             </div>
+             <!-- /.box-header -->
+             <div class="box-body">
++                <div class="row" style="margin-bottom: 15px;">
++                    <div class="col-lg-4 col-md-4 col-sm-6 col-xs-12">
++                        <div class="form-group">
++                            <label>Domain*</label>
++                            <select id="domain_filter" class="form-control" placeholder="">
++                                <option disabled selected>Loading...</option>
++                            </select>
++                        </div>
++                    </div>
++                    <div class="col-lg-4 col-md-4 col-sm-6 col-xs-12">
++                        <div class="form-group">
++                            <label>Client (by IP)*</label>
++                            <select id="client_ip_filter" class="form-control" placeholder="">
++                                <option disabled selected>Loading...</option>
++                            </select>
++                        </div>
++                    </div>
++                    <div class="col-lg-4 col-md-4 col-sm-6 col-xs-12">
++                        <div class="form-group">
++                            <label>Client (by name)*</label>
++                            <select id="client_name_filter" class="form-control" placeholder="">
++                                <option disabled selected>Loading...</option>
++                            </select>
++                        </div>
++                    </div>
++                </div>
+                 <p>Click on a query log item to obtain additional information for this query.</p>
+                 <table id="all-queries" class="table table-striped table-bordered" width="100%">
+                     <thead>
+@@ -196,6 +217,42 @@ mg.include('scripts/lua/header_authenticated.lp','r')
+ </div>
+ <!-- /.row -->
+ 
++<!-- Export Modal -->
++<div id="exportModal" class="modal fade" tabindex="-1" role="dialog" aria-labelledby="exportModalLabel" aria-hidden="true" style="z-index: 1050; display: none;">
++    <div class="modal-dialog" role="document">
++        <div class="modal-content">
++            <div class="modal-header">
++                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
++                <h4 class="modal-title" id="exportModalLabel">Export Query Log</h4>
++            </div>
++            <div class="modal-body">
++                <div class="form-group">
++                    <label>Export Limit</label>
++                    <select id="export-limit" class="form-control">
++                        <option value="10">Last 10 lines</option>
++                        <option value="25">Last 25 lines</option>
++                        <option value="50">Last 50 lines</option>
++                        <option value="100" selected>Last 100 lines</option>
++                        <option value="500">Last 500 lines</option>
++                        <option value="1000">Last 1000 lines</option>
++                    </select>
++                </div>
++                <div class="form-group">
++                    <label>Client Filter</label>
++                    <select id="export-client" class="form-control">
++                        <option value="">No Filter (All Clients)</option>
++                    </select>
++                </div>
++            </div>
++            <div class="modal-footer">
++                <button type="button" class="btn btn-primary" id="export-csv">Export CSV</button>
++                <button type="button" class="btn btn-success" id="export-xlsx">Export XLSX</button>
++                <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
++            </div>
++        </div>
++    </div>
++</div>
++
+ <script src="<?=pihole.fileversion('vendor/bootstrap-select/bootstrap-select.min.js')?>"></script>
+ <script src="<?=pihole.fileversion('vendor/daterangepicker/daterangepicker.min.js')?>"></script>
+ <script src="<?=pihole.fileversion('scripts/js/queries.js')?>"></script>
+diff --git a/scripts/js/groups-domains.js b/scripts/js/groups-domains.js
+old mode 100644
+new mode 100755
+index 0f4929f..13049c6
+--- a/scripts/js/groups-domains.js
++++ b/scripts/js/groups-domains.js
+@@ -345,6 +345,22 @@ function initTable() {
+           deleteDomains(ids);
+         },
+       },
++      {
++        text: '<span class="fas fa-check"></span>',
++        titleAttr: "Enable Selected",
++        className: "btn-sm datatable-bt enableSelected",
++        action() {
++          enableDisableDomains(true);
++        },
++      },
++      {
++        text: '<span class="fas fa-ban"></span>',
++        titleAttr: "Disable Selected",
++        className: "btn-sm datatable-bt disableSelected",
++        action() {
++          enableDisableDomains(false);
++        },
++      },
+     ],
+     dom:
+       "<'row'<'col-sm-6'l><'col-sm-6'f>>" +
+@@ -641,3 +657,74 @@ function editDomain() {
+     },
+   });
+ }
++
++function enableDisableDomains(enable) {
++  const encodedIds = [];
++  $("tr.selected").each(function () {
++    encodedIds.push($(this).attr("data-id"));
++  });
++
++  if (encodedIds.length === 0) return;
++
++  const statusText = enable ? "enabling" : "disabling";
++  const doneText = enable ? "enabled" : "disabled";
++
++  utils.disableAll();
++  utils.showAlert("info", "", (enable ? "Enabling " : "Disabling ") + encodedIds.length + " domain(s)...");
++
++  const requests = [];
++  for (const encodedId of encodedIds) {
++    const parts = encodedId.split("_");
++    const domainDecoded = utils.hexDecode(parts[0]);
++    const type = parts[1];
++    const kind = parts[2];
++
++    const tr = $(`tr[data-id="${encodedId}"]`);
++    const comment = tr.find("#comment_" + encodedId).val();
++    const groups = tr
++      .find("#multiselect_" + encodedId)
++      .val()
++      .map(Number);
++
++    requests.push(
++      $.ajax({
++        url:
++          document.body.dataset.apiurl +
++          "/domains/" +
++          type +
++          "/" +
++          kind +
++          "/" +
++          encodeURIComponent(domainDecoded),
++        method: "put",
++        dataType: "json",
++        processData: false,
++        contentType: "application/json; charset=utf-8",
++        data: JSON.stringify({
++          groups,
++          comment,
++          enabled: enable,
++          type,
++          kind,
++        }),
++      })
++    );
++  }
++
++  // Use $.when.apply to handle array of deferreds in older jQuery if needed,
++  // but $.when(...requests) is fine for modern jQuery.
++  $.when(...requests)
++    .done(() => {
++      utils.enableAll();
++      utils.showAlert("success", "fas fa-pencil-alt", `Successfully ${doneText} ${encodedIds.length} domain(s)`, "");
++      table.ajax.reload(null, false);
++      table.rows().deselect();
++      utils.changeTableButtonStates(table);
++    })
++    .fail((data) => {
++      apiFailure(data);
++      utils.enableAll();
++      utils.showAlert("error", "", `Error while ${statusText} domains`, data.responseText);
++      table.ajax.reload(null, false);
++    });
++}
+diff --git a/scripts/js/queries.js b/scripts/js/queries.js
+old mode 100644
+new mode 100755
+index 5dcd88f..d6d6afe
+--- a/scripts/js/queries.js
++++ b/scripts/js/queries.js
+@@ -488,6 +488,20 @@ function getSuggestions(dict) {
+       for (const filter of Object.values(filters)) {
+         addSelectSuggestion(filter, dict, data.suggestions[filter]);
+       }
++
++      // Populate export client filter
++      const exportClientSelect = $("#export-client");
++      let clients = new Set();
++      if (data.suggestions.client_ip) {
++        Object.values(data.suggestions.client_ip).forEach(ip => clients.add(ip));
++      }
++      if (data.suggestions.client_name) {
++        Object.values(data.suggestions.client_name).forEach(name => clients.add(name));
++      }
++      clients.forEach(client => {
++        exportClientSelect.append($("<option />").val(client).text(client));
++      });
++      exportClientSelect.select2({ width: "100%", dropdownParent: $("#exportModal") });
+     },
+     "json"
+   );
+@@ -522,11 +536,14 @@ function getAPIURL(filters) {
+   return encodeURI(apiurl);
+ }
+ 
+-let liveMode = false;
++let liveMode = true;
++until = endOfEpoch; // allow live updates to continue indefinitely
+ $("#live").prop("checked", liveMode);
+ $("#live").on("click", function () {
+   liveMode = $(this).prop("checked");
+-  until = endOfEpoch; // allow live updates to continue indefinitely
++  if (liveMode) {
++    until = endOfEpoch; // allow live updates to continue indefinitely
++  }
+   liveUpdate();
+ });
+ 
+@@ -536,6 +553,107 @@ function liveUpdate() {
+   }
+ }
+ 
++function downloadBlob(blob, filename) {
++  const link = document.createElement("a");
++  const url = URL.createObjectURL(blob);
++  link.setAttribute("href", url);
++  link.setAttribute("download", filename);
++  link.style.visibility = "hidden";
++  document.body.appendChild(link);
++  link.click();
++  document.body.removeChild(link);
++}
++
++function downloadCSV(data) {
++  if (data.length === 0) return alert("No data to export.");
++  const header = Object.keys(data[0]);
++  const csvRows = [];
++  csvRows.push(header.join(","));
++  for (const row of data) {
++    const values = header.map(k => {
++      const v = String(row[k] || "");
++      if (v.includes(",") || v.includes('"')) {
++        return `"${v.replace(/"/g, '""')}"`;
++      }
++      return v;
++    });
++    csvRows.push(values.join(","));
++  }
++  const blob = new Blob([csvRows.join("\n")], { type: "text/csv;charset=utf-8;" });
++  downloadBlob(blob, `queries_${moment().format("YYYY-MM-DD_HH-mm-ss")}.csv`);
++}
++
++function downloadXLSX(data) {
++  if (data.length === 0) return alert("No data to export.");
++  const ws = XLSX.utils.json_to_sheet(data);
++  const wb = XLSX.utils.book_new();
++  XLSX.utils.book_append_sheet(wb, ws, "Queries");
++  XLSX.writeFile(wb, `queries_${moment().format("YYYY-MM-DD_HH-mm-ss")}.xlsx`);
++}
++
++function doExport(format) {
++  const limit = $("#export-limit").val();
++  const client = $("#export-client").val();
++  const originalButtonText = $(`#export-${format}`).text();
++  $(`#export-${format}`).text("Exporting...").prop("disabled", true);
++
++  const activeFilters = parseFilters();
++  if (client) {
++    const isIp =
++      /^([0-9]{1,3}\.){3}[0-9]{1,3}$/.test(client) ||
++      /^([0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}$/.test(client) ||
++      client.includes(":");
++    if (isIp) {
++      activeFilters.client_ip = client;
++      activeFilters.client_name = "";
++    } else {
++      activeFilters.client_name = client;
++      activeFilters.client_ip = "";
++    }
++  }
++  activeFilters.from = from;
++  activeFilters.until = until;
++
++  let url = getAPIURL(activeFilters);
++  if (url.includes("?")) {
++    url += "&length=" + limit;
++  } else {
++    url += "?length=" + limit;
++  }
++
++  // Ensure data length is respected for exporting
++  $.get(url, function (data) {
++    const queries = typeof data === "string" ? JSON.parse(data).queries : data.queries;
++    const exportData = queries.map(q => {
++      const statusObj = parseQueryStatus(q);
++      return {
++        Time: moment.unix(q.time).format("Y-MM-DD HH:mm:ss z"),
++        Type: q.type,
++        Domain: q.domain || ".",
++        Client: q.client.name ? `${q.client.name} (${q.client.ip})` : q.client.ip,
++        Status: statusObj.fieldtext,
++        ReplyType: q.reply.type,
++        ReplyTime: formatReplyTime(q.reply.time, "display"),
++      };
++    });
++
++    if (format === "csv") {
++      downloadCSV(exportData);
++      $(`#export-${format}`).text(originalButtonText).prop("disabled", false);
++    } else if (format === "xlsx") {
++      if (typeof XLSX === "undefined") {
++        $.getScript("https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js", function () {
++          downloadXLSX(exportData);
++          $(`#export-${format}`).text(originalButtonText).prop("disabled", false);
++        });
++      } else {
++        downloadXLSX(exportData);
++        $(`#export-${format}`).text(originalButtonText).prop("disabled", false);
++      }
++    }
++  });
++}
++
+ $(() => {
+   // Do we want to show DNSSEC icons?
+   getDnssecConfig();
+@@ -581,7 +699,8 @@ $(() => {
+         }
+ 
+         if (liveMode) {
+-          utils.setTimer(liveUpdate, REFRESH_INTERVAL.query_log);
++          const customInterval = parseInt($("#refresh-interval").val());
++          utils.setTimer(liveUpdate, customInterval);
+         }
+ 
+         return d;
+@@ -763,6 +882,14 @@ $(() => {
+ 
+   $("#refresh").on("click", refreshTable);
+ 
++  $("#btn-export").on("click", (e) => {
++    e.preventDefault();
++    console.log("Export button clicked");
++    $("#exportModal").modal("show");
++  });
++  $("#export-csv").on("click", () => doExport("csv"));
++  $("#export-xlsx").on("click", () => doExport("xlsx"));
++
+   // Disable live mode when #disk is checked
+   $("#disk").on("click", function () {
+     if ($(this).prop("checked")) {
+diff --git a/scripts/js/utils.js b/scripts/js/utils.js
+old mode 100644
+new mode 100755
+index dfd5cf9..3c3c044
+--- a/scripts/js/utils.js
++++ b/scripts/js/utils.js
+@@ -447,6 +447,8 @@ function changeTableButtonStates(table) {
+   const selectMoreElements = document.querySelectorAll(".selectMore");
+   const removeAllElements = document.querySelectorAll(".removeAll");
+   const deleteSelectedElements = document.querySelectorAll(".deleteSelected");
++  const enableSelectedElements = document.querySelectorAll(".enableSelected");
++  const disableSelectedElements = document.querySelectorAll(".disableSelected");
+ 
+   const allRows = table.rows({ filter: "applied" }).data().length;
+   const pageLength = table.page.len();
+@@ -458,18 +460,24 @@ function changeTableButtonStates(table) {
+     for (const el of selectMoreElements) el.classList.add("hidden");
+     for (const el of removeAllElements) el.classList.add("hidden");
+     for (const el of deleteSelectedElements) el.classList.add("hidden");
++    for (const el of enableSelectedElements) el.classList.add("hidden");
++    for (const el of disableSelectedElements) el.classList.add("hidden");
+   } else if (selectedRows >= pageLength || selectedRows === allRows) {
+     // Whole page is selected (or all available messages were selected)
+     for (const el of selectAllElements) el.classList.add("hidden");
+     for (const el of selectMoreElements) el.classList.add("hidden");
+     for (const el of removeAllElements) el.classList.remove("hidden");
+     for (const el of deleteSelectedElements) el.classList.remove("hidden");
++    for (const el of enableSelectedElements) el.classList.remove("hidden");
++    for (const el of disableSelectedElements) el.classList.remove("hidden");
+   } else {
+     // Some rows are selected, but not all
+     for (const el of selectAllElements) el.classList.add("hidden");
+     for (const el of selectMoreElements) el.classList.remove("hidden");
+     for (const el of removeAllElements) el.classList.add("hidden");
+     for (const el of deleteSelectedElements) el.classList.remove("hidden");
++    for (const el of enableSelectedElements) el.classList.remove("hidden");
++    for (const el of disableSelectedElements) el.classList.remove("hidden");
+   }
+ }
+ 
+diff --git a/scripts/lua/sidebar.lp b/scripts/lua/sidebar.lp
+old mode 100644
+new mode 100755
+index 874ac4b..29a29d3
+--- a/scripts/lua/sidebar.lp
++++ b/scripts/lua/sidebar.lp
+@@ -83,6 +83,12 @@
+                         </span>
+                     </a>
+                 </li>
++                <li class="menu-group<? if scriptname == 'groups-schedules' or scriptname == 'groups-schedules.lp' then ?> active<? end ?>">
++                    <a href="<?=webhome?>groups-schedules.lp">
++                        <i class="fa fa-fw menu-icon fa-calendar-alt"></i>
++                        <span>Schedules</span>
++                    </a>
++                </li>
+ 
+                 <li class="header text-uppercase">DNS Control</li>
+                 <!-- Enable/Disable Blocking -->
+@@ -252,6 +258,12 @@
+                                 <i class="fa fa-fw menu-icon fa-network-wired"></i> <span>Network</span>
+                             </a>
+                         </li>
++                        <!-- VPN Management -->
++                        <li<? if scriptname == 'vpn' then ?> class="active"<? end ?>>
++                            <a href="<?=webhome?>vpn">
++                                <i class="fa fa-fw menu-icon fa-project-diagram"></i> <span>VPN Management</span>
++                            </a>
++                        </li>
+                     </ul>
+                 </li>
+ 
