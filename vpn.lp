@@ -31,6 +31,44 @@ local user = urldecode(query_string:match("user=([^&]*)") or "")
 
 local json_response = ""
 
+-- wgstatus: live handshake data per peer (no 'user' param needed)
+if action == "wgstatus" then
+    if not mg.request_info.is_authenticated then
+        json_response = '{"error":"Not authorized."}'
+    else
+        local now = os.time()
+        local parts = {}
+        local wg_cmd = io.popen("sudo wg show wg0 dump 2>/dev/null")
+        if wg_cmd then
+            local raw = wg_cmd:read("*a")
+            wg_cmd:close()
+            local line_num = 0
+            for line in raw:gmatch("[^\n]+") do
+                line_num = line_num + 1
+                if line_num > 1 then
+                    local fields = {}
+                    for f in line:gmatch("%S+") do table.insert(fields, f) end
+                    if #fields >= 5 then
+                        local ip = (fields[4] or ""):match("([%d%.]+)/") or ""
+                        local last_hs = tonumber(fields[5]) or 0
+                        if ip ~= "" then
+                            local online = (last_hs > 0) and (now - last_hs < 180)
+                            local ago = (last_hs > 0) and (now - last_hs) or -1
+                            local o = online and "true" or "false"
+                            table.insert(parts, '"' .. ip .. '":{"online":' .. o .. ',"ago":' .. tostring(ago) .. '}')
+                        end
+                    end
+                end
+            end
+        end
+        json_response = '{' .. table.concat(parts, ',') .. '}'
+    end
+?>
+<?=json_response?>
+<?
+    return
+end
+
 if action ~= "" and user ~= "" then
     if not mg.request_info.is_authenticated then
         json_response = '{"status":"error", "message":"Not authorized."}'
@@ -77,7 +115,7 @@ if action ~= "" and user ~= "" then
             debug_f:close()
             who = who:gsub("\n", "")
             
-            local conf_cmd = io.popen("sudo cat /etc/wireguard/configs/" .. user .. ".conf 2>/dev/null")
+            local conf_cmd = io.popen("sudo /usr/local/bin/wg-showconf " .. user .. " 2>/dev/null")
             if conf_cmd then
                 local conf_content = conf_cmd:read("*a")
                 conf_cmd:close()
@@ -234,11 +272,12 @@ table.sort(clients_array, function(a, b) return a.name < b.name end)
                 <table class="table table-bordered table-striped" id="vpnClientsTable">
                     <thead>
                         <tr>
-                            <th>User / Peer Name</th>
-                            <th>Virtual IP</th>
-                            <th>Remote IP</th>
-                            <th>Last Seen</th>
-                            <th>Status</th>
+                            <th data-sortable style="cursor:pointer;white-space:nowrap">User / Peer Name</th>
+                            <th data-sortable style="cursor:pointer;white-space:nowrap">Virtual IP</th>
+                            <th data-sortable style="cursor:pointer;white-space:nowrap">Remote IP</th>
+                            <th data-sortable style="cursor:pointer;white-space:nowrap">Last Seen</th>
+                            <th data-sortable style="cursor:pointer;white-space:nowrap">Online Now</th>
+                            <th data-sortable style="cursor:pointer;white-space:nowrap">Status</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
@@ -249,6 +288,7 @@ table.sort(clients_array, function(a, b) return a.name < b.name end)
                             <td><?=escapeHtml(client.virtualIP)?></td>
                             <td><?=escapeHtml(client.remoteIP)?></td>
                             <td><?=escapeHtml(client.lastSeen)?></td>
+                            <td><span class="wg-online-status" data-virtualip="<?=escapeHtml(client.virtualIP)?>">—</span></td>
                             <td>
                                 <? if client.enabled then ?>
                                     <span class="label label-success">Enabled</span>
@@ -282,7 +322,7 @@ table.sort(clients_array, function(a, b) return a.name < b.name end)
                         <? end ?>
                         <? if #clients_array == 0 then ?>
                         <tr>
-                            <td colspan="6" class="text-center">No VPN clients found or `pivpn` command failed. (Did you add sudo permissions?)</td>
+                            <td colspan="7" class="text-center">No VPN clients found or `pivpn` command failed. (Did you add sudo permissions?)</td>
                         </tr>
                         <? end ?>
                     </tbody>

@@ -167,7 +167,7 @@ index dd07cfd..67319f9
 diff --git a/scripts/js/groups-domains.js b/scripts/js/groups-domains.js
 old mode 100644
 new mode 100755
-index 0f4929f..13049c6
+index 5959efc..d023257
 --- a/scripts/js/groups-domains.js
 +++ b/scripts/js/groups-domains.js
 @@ -345,6 +345,22 @@ function initTable() {
@@ -271,10 +271,10 @@ index 0f4929f..13049c6
 diff --git a/scripts/js/queries.js b/scripts/js/queries.js
 old mode 100644
 new mode 100755
-index 5dcd88f..d6d6afe
+index a3bff81..bc83dc8
 --- a/scripts/js/queries.js
 +++ b/scripts/js/queries.js
-@@ -488,6 +488,20 @@ function getSuggestions(dict) {
+@@ -491,6 +491,20 @@ function getSuggestions(dict) {
        for (const filter of Object.values(filters)) {
          addSelectSuggestion(filter, dict, data.suggestions[filter]);
        }
@@ -295,7 +295,7 @@ index 5dcd88f..d6d6afe
      },
      "json"
    );
-@@ -522,11 +536,14 @@ function getAPIURL(filters) {
+@@ -525,11 +539,14 @@ function getAPIURL(filters) {
    return encodeURI(apiurl);
  }
  
@@ -312,7 +312,7 @@ index 5dcd88f..d6d6afe
    liveUpdate();
  });
  
-@@ -536,6 +553,107 @@ function liveUpdate() {
+@@ -539,6 +556,107 @@ function liveUpdate() {
    }
  }
  
@@ -420,7 +420,7 @@ index 5dcd88f..d6d6afe
  $(() => {
    // Do we want to show DNSSEC icons?
    getDnssecConfig();
-@@ -581,7 +699,8 @@ $(() => {
+@@ -584,7 +702,8 @@ $(() => {
          }
  
          if (liveMode) {
@@ -430,7 +430,7 @@ index 5dcd88f..d6d6afe
          }
  
          return d;
-@@ -763,6 +882,14 @@ $(() => {
+@@ -766,6 +885,14 @@ $(() => {
  
    $("#refresh").on("click", refreshTable);
  
@@ -448,10 +448,10 @@ index 5dcd88f..d6d6afe
 diff --git a/scripts/js/utils.js b/scripts/js/utils.js
 old mode 100644
 new mode 100755
-index dfd5cf9..3c3c044
+index 29fd490..689f82e
 --- a/scripts/js/utils.js
 +++ b/scripts/js/utils.js
-@@ -447,6 +447,8 @@ function changeTableButtonStates(table) {
+@@ -480,6 +480,8 @@ function changeTableButtonStates(table) {
    const selectMoreElements = document.querySelectorAll(".selectMore");
    const removeAllElements = document.querySelectorAll(".removeAll");
    const deleteSelectedElements = document.querySelectorAll(".deleteSelected");
@@ -460,7 +460,7 @@ index dfd5cf9..3c3c044
  
    const allRows = table.rows({ filter: "applied" }).data().length;
    const pageLength = table.page.len();
-@@ -458,18 +460,24 @@ function changeTableButtonStates(table) {
+@@ -491,18 +493,24 @@ function changeTableButtonStates(table) {
      for (const el of selectMoreElements) el.classList.add("hidden");
      for (const el of removeAllElements) el.classList.add("hidden");
      for (const el of deleteSelectedElements) el.classList.add("hidden");

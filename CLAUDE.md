@@ -46,3 +46,19 @@ These files live on the server but are not tracked here:
 - `/root/check-pihole-patch.sh` — conflict checker
 - `/etc/cron.daily/pihole-patch-check` — daily cron trigger
 - `/etc/update-motd.d/99-pihole-patch-warn` — SSH login warning
+- `/etc/sudoers.d/pivpn-web` — sudo rules for the pihole web user
+- `/usr/local/bin/wg-showconf` — wrapper script used by vpn.lp to read client configs (replaces wildcard sudo rule)
+
+## Sudoers (`/etc/sudoers.d/pivpn-web`)
+
+Modern sudo rejects wildcards in command arguments, so `/usr/bin/cat /etc/wireguard/configs/*` was replaced with the wrapper script `wg-showconf`. Current rules:
+```
+pihole ALL=(ALL) NOPASSWD: /usr/local/bin/pivpn
+pihole ALL=(ALL) NOPASSWD: /usr/local/bin/wg-showconf
+pihole ALL=(ALL) NOPASSWD: /usr/bin/qrencode
+pihole ALL=(ALL) NOPASSWD: /usr/bin/wg show wg0 dump
+```
+
+## VPN Page — Online Status Column
+
+`vpn.lp` exposes a `?action=wgstatus` AJAX endpoint that runs `sudo wg show wg0 dump` and returns JSON keyed by virtual IP: `{"10.x.x.x": {"online": true/false, "ago": <seconds>}}`. The JS in `vpn.js` polls this every 10 seconds and updates the "Online Now" column without reloading the page. Polling is paused (`actionInFlight` flag) while disable/enable/remove/add actions are in flight.
