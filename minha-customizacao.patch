@@ -1,7 +1,31 @@
+diff --git a/gravity.lp b/gravity.lp
+index d3eb9d8e..3ddd7e7a 100644
+--- a/gravity.lp
++++ b/gravity.lp
+@@ -18,6 +18,10 @@ mg.include('scripts/lua/header_authenticated.lp','r')
+ <div id="alertInfo" class="alert alert-info alert-dismissible fade in" role="alert" hidden>
+     <button type="button" class="close" data-hide="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+     Updating... this may take a while. <strong>Please do not navigate away from or close this page.</strong>
++    <div class="progress" id="gravityProgress" style="position:relative; margin-top:10px; margin-bottom:0; height:22px;">
++        <div id="gravityProgressBar" class="progress-bar progress-bar-striped active" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width:0%; transition:width .3s ease;"></div>
++        <span id="gravityProgressText" style="position:absolute; left:0; right:0; top:0; line-height:22px; text-align:center; font-weight:bold; color:#000; text-shadow:0 0 3px #fff, 0 0 2px #fff;">0%</span>
++    </div>
+ </div>
+ <div id="alertSuccess" class="alert alert-success alert-dismissible fade in" role="alert" hidden>
+     <button type="button" class="close" data-hide="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+@@ -25,7 +29,7 @@ mg.include('scripts/lua/header_authenticated.lp','r')
+ </div>
+ 
+ <button type="button" id="gravityBtn" class="btn btn-lg btn-primary btn-block">Update</button>
+-<pre id="output" class="d-none"></pre>
++<pre id="output" class="d-none" style="max-height:65vh; overflow-y:auto;"></pre>
+ 
+ <script src="<?=pihole.fileversion('scripts/js/gravity.js')?>"></script>
+ <? mg.include('scripts/lua/footer.lp','r')?>
 diff --git a/queries.lp b/queries.lp
 old mode 100644
 new mode 100755
-index dd07cfd..67319f9
+index dd07cfd0..67319f97
 --- a/queries.lp
 +++ b/queries.lp
 @@ -71,26 +71,10 @@ mg.include('scripts/lua/header_authenticated.lp','r')
@@ -164,10 +188,219 @@ index dd07cfd..67319f9
  <script src="<?=pihole.fileversion('vendor/bootstrap-select/bootstrap-select.min.js')?>"></script>
  <script src="<?=pihole.fileversion('vendor/daterangepicker/daterangepicker.min.js')?>"></script>
  <script src="<?=pihole.fileversion('scripts/js/queries.js')?>"></script>
+diff --git a/scripts/js/gravity.js b/scripts/js/gravity.js
+index c56c1c64..2fae891e 100644
+--- a/scripts/js/gravity.js
++++ b/scripts/js/gravity.js
+@@ -9,6 +9,90 @@
+ 
+ "use strict";
+ 
++// Full normalized HTML of the gravity output. We build it in natural (top-down)
++// order so the "\r"-overwrite logic keeps working, then render it block-reversed
++// so the newest target shows on top (social-media timeline style).
++let gravityOutputBuffer = "";
++
++// Render the buffer with the newest block on top. Blocks are separated by a
++// blank line in gravity's output (one block per target), and each block keeps
++// its own lines in natural order so it stays readable top-to-bottom.
++function renderGravityOutput(outputElement) {
++  const wasAtTop = outputElement.scrollTop <= 4;
++  outputElement.innerHTML = gravityOutputBuffer
++    .split(/\n{2,}/u)
++    .map(block => block.replace(/^\n+|\n+$/gu, ""))
++    .filter(block => block.length > 0)
++    .reverse()
++    .join("\n\n");
++  // Keep the newest entry (top) in view unless the user scrolled down to read.
++  if (wasAtTop) outputElement.scrollTop = 0;
++}
++
++// Update the progress bar shown inside the blue "Updating..." alert box.
++// pct is clamped to [0, 100]; when null we only refresh the label as "indeterminate".
++function updateGravityProgress(processed, total) {
++  const bar = document.getElementById("gravityProgressBar");
++  const label = document.getElementById("gravityProgressText");
++  if (!bar || !label) return;
++
++  if (!total || total <= 0) {
++    // Total unknown: keep the striped animation but show only the processed count
++    label.textContent = processed > 0 ? `${processed} lists processed` : "Starting...";
++    return;
++  }
++
++  // Reserve the last 1% for the post-processing phase (building gravity tree),
++  // so the bar never reads 100% while gravity is still finishing.
++  let pct = Math.floor((processed / total) * 100);
++  if (pct > 99) pct = 99;
++  if (pct < 0) pct = 0;
++
++  bar.style.width = `${pct}%`;
++  bar.setAttribute("aria-valuenow", pct);
++  label.textContent = `${pct}% (${Math.min(processed, total)}/${total})`;
++}
++
++function resetGravityProgress() {
++  const bar = document.getElementById("gravityProgressBar");
++  const label = document.getElementById("gravityProgressText");
++  if (!bar || !label) return;
++  bar.classList.add("progress-bar-striped", "active");
++  bar.classList.remove("progress-bar-success");
++  bar.style.width = "0%";
++  bar.setAttribute("aria-valuenow", 0);
++  label.textContent = "Starting...";
++}
++
++function completeGravityProgress() {
++  const bar = document.getElementById("gravityProgressBar");
++  const label = document.getElementById("gravityProgressText");
++  if (!bar || !label) return;
++  bar.classList.remove("active", "progress-bar-striped");
++  bar.classList.add("progress-bar-success");
++  bar.style.width = "100%";
++  bar.setAttribute("aria-valuenow", 100);
++  label.textContent = "100%";
++}
++
++// Fetch the number of enabled adlists so we can turn the streamed "Target:"
++// lines into a percentage. Returns 0 when the count cannot be determined.
++// The API session is validated via the X-CSRF-TOKEN header (same as the rest
++// of the app's jQuery calls), so we must send it here too or we get 401.
++function fetchEnabledListsCount() {
++  const url = `${document.body.dataset.apiurl}/lists`;
++  const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute("content");
++  return fetch(url, {
++    headers: { accept: "application/json", "X-CSRF-TOKEN": csrfToken },
++  })
++    .then(response => (response.ok ? response.json() : { lists: [] }))
++    .then(data => {
++      if (!data || !Array.isArray(data.lists)) return 0;
++      return data.lists.filter(list => list.enabled).length;
++    })
++    .catch(() => 0);
++}
++
+ function eventsource() {
+   const $alertInfo = $("#alertInfo");
+   const $alertSuccess = $("#alertSuccess");
+@@ -20,33 +104,48 @@ function eventsource() {
+   if (outputElement.innerHTML.length > 0) {
+     outputElement.innerHTML = "";
+   }
++  gravityOutputBuffer = "";
+ 
+   if (!outputElement.classList.contains("d-none")) {
+     outputElement.classList.add("d-none");
+   }
+ 
+   $alertSuccess.hide();
++  resetGravityProgress();
+   $alertInfo.show();
+ 
+-  fetch(url, {
+-    method: "POST",
+-    headers: { "X-CSRF-TOKEN": csrfToken },
+-  })
+-    .then(response => (response.ok ? response : apiFailure(response)))
+-    // Retrieve the response as ReadableStream
+-    .then(response => {
+-      return handleResponseStream({
+-        response,
+-        outputElement,
+-        alertInfo: $alertInfo,
+-        gravityBtn,
+-        alertSuccess: $alertSuccess,
+-      });
++  // Determine the total number of enabled lists first so the streamed progress
++  // can be expressed as a percentage, then start the gravity update.
++  fetchEnabledListsCount()
++    .then(totalTargets => {
++      return fetch(url, {
++        method: "POST",
++        headers: { "X-CSRF-TOKEN": csrfToken },
++      })
++        .then(response => (response.ok ? response : apiFailure(response)))
++        // Retrieve the response as ReadableStream
++        .then(response => {
++          return handleResponseStream({
++            response,
++            outputElement,
++            alertInfo: $alertInfo,
++            gravityBtn,
++            alertSuccess: $alertSuccess,
++            totalTargets,
++          });
++        });
+     })
+     .catch(error => console.error(error)); // eslint-disable-line no-console
+ }
+ 
+-function handleResponseStream({ response, outputElement, alertInfo, gravityBtn, alertSuccess }) {
++function handleResponseStream({
++  response,
++  outputElement,
++  alertInfo,
++  gravityBtn,
++  alertSuccess,
++  totalTargets,
++}) {
+   outputElement.classList.remove("d-none");
+ 
+   const reader = response.body.getReader();
+@@ -56,6 +155,7 @@ function handleResponseStream({ response, outputElement, alertInfo, gravityBtn,
+       // When no more data needs to be consumed, close the stream
+       if (done) {
+         controller.close();
++        completeGravityProgress();
+         alertInfo.hide();
+         gravityBtn.removeAttribute("disabled");
+         return;
+@@ -66,7 +166,13 @@ function handleResponseStream({ response, outputElement, alertInfo, gravityBtn,
+       const text = new TextDecoder().decode(value);
+       parseLines(outputElement, text);
+ 
++      // Each processed blocklist prints an "[i] Target:" line. Recount them from
++      // the accumulated output so chunk boundaries never split a match.
++      const processed = (outputElement.textContent.match(/\] Target:/gu) || []).length;
++      updateGravityProgress(processed, totalTargets);
++
+       if (text.includes("Done.")) {
++        completeGravityProgress();
+         alertSuccess.show();
+       }
+ 
+@@ -95,9 +201,9 @@ function parseLines(outputElement, text) {
+       // This line starts with the "OVER" sequence. Replace them with "\n" before print
+       line = line.replaceAll("\r\u001B[K", "\n").replaceAll("\r", "\n");
+ 
+-      // Last line from the textarea will be overwritten, so we remove it
+-      const lastLineIndex = outputElement.innerHTML.lastIndexOf("\n");
+-      outputElement.innerHTML = outputElement.innerHTML.substring(0, lastLineIndex);
++      // Last line from the buffer will be overwritten, so we remove it
++      const lastLineIndex = gravityOutputBuffer.lastIndexOf("\n");
++      gravityOutputBuffer = gravityOutputBuffer.substring(0, lastLineIndex);
+     }
+ 
+     // Track the number of opening spans
+@@ -139,9 +245,12 @@ function parseLines(outputElement, text) {
+       return match; // Return unchanged if not recognized
+     });
+ 
+-    // Append the new text to the end of the output
+-    outputElement.innerHTML += line;
++    // Append the new text to the end of the buffer (natural order)
++    gravityOutputBuffer += line;
+   }
++
++  // Re-render with the newest block on top (timeline style)
++  renderGravityOutput(outputElement);
+ }
+ 
+ document.addEventListener("DOMContentLoaded", () => {
 diff --git a/scripts/js/groups-domains.js b/scripts/js/groups-domains.js
 old mode 100644
 new mode 100755
-index 5959efc..d023257
+index 5959efca..d0232578
 --- a/scripts/js/groups-domains.js
 +++ b/scripts/js/groups-domains.js
 @@ -345,6 +345,22 @@ function initTable() {
@@ -271,10 +504,10 @@ index 5959efc..d023257
 diff --git a/scripts/js/queries.js b/scripts/js/queries.js
 old mode 100644
 new mode 100755
-index a3bff81..bc83dc8
+index 9fbcc19f..35aa30db
 --- a/scripts/js/queries.js
 +++ b/scripts/js/queries.js
-@@ -491,6 +491,20 @@ function getSuggestions(dict) {
+@@ -498,6 +498,20 @@ function getSuggestions(dict) {
        for (const filter of Object.values(filters)) {
          addSelectSuggestion(filter, dict, data.suggestions[filter]);
        }
@@ -295,8 +528,8 @@ index a3bff81..bc83dc8
      },
      "json"
    );
-@@ -525,11 +539,14 @@ function getAPIURL(filters) {
-   return encodeURI(apiurl);
+@@ -532,11 +546,14 @@ function getAPIURL(filters) {
+   return apiurl;
  }
  
 -let liveMode = false;
@@ -312,7 +545,7 @@ index a3bff81..bc83dc8
    liveUpdate();
  });
  
-@@ -539,6 +556,107 @@ function liveUpdate() {
+@@ -546,6 +563,107 @@ function liveUpdate() {
    }
  }
  
@@ -420,7 +653,7 @@ index a3bff81..bc83dc8
  $(() => {
    // Do we want to show DNSSEC icons?
    getDnssecConfig();
-@@ -584,7 +702,8 @@ $(() => {
+@@ -591,7 +709,8 @@ $(() => {
          }
  
          if (liveMode) {
@@ -430,7 +663,7 @@ index a3bff81..bc83dc8
          }
  
          return d;
-@@ -766,6 +885,14 @@ $(() => {
+@@ -773,6 +892,14 @@ $(() => {
  
    $("#refresh").on("click", refreshTable);
  
@@ -448,10 +681,10 @@ index a3bff81..bc83dc8
 diff --git a/scripts/js/utils.js b/scripts/js/utils.js
 old mode 100644
 new mode 100755
-index 29fd490..689f82e
+index 2b7138e9..652a82c6
 --- a/scripts/js/utils.js
 +++ b/scripts/js/utils.js
-@@ -480,6 +480,8 @@ function changeTableButtonStates(table) {
+@@ -588,6 +588,8 @@ function changeTableButtonStates(table) {
    const selectMoreElements = document.querySelectorAll(".selectMore");
    const removeAllElements = document.querySelectorAll(".removeAll");
    const deleteSelectedElements = document.querySelectorAll(".deleteSelected");
@@ -460,7 +693,7 @@ index 29fd490..689f82e
  
    const allRows = table.rows({ filter: "applied" }).data().length;
    const pageLength = table.page.len();
-@@ -491,18 +493,24 @@ function changeTableButtonStates(table) {
+@@ -599,18 +601,24 @@ function changeTableButtonStates(table) {
      for (const el of selectMoreElements) el.classList.add("hidden");
      for (const el of removeAllElements) el.classList.add("hidden");
      for (const el of deleteSelectedElements) el.classList.add("hidden");
@@ -488,7 +721,7 @@ index 29fd490..689f82e
 diff --git a/scripts/lua/sidebar.lp b/scripts/lua/sidebar.lp
 old mode 100644
 new mode 100755
-index 874ac4b..29a29d3
+index 874ac4ba..29a29d3e
 --- a/scripts/lua/sidebar.lp
 +++ b/scripts/lua/sidebar.lp
 @@ -83,6 +83,12 @@
