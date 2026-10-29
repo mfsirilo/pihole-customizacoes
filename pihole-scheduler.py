@@ -106,8 +106,8 @@ def main():
     if changes_made > 0:
         print(f"[{datetime.datetime.now()}] Applied {changes_made} changes. Reloading DNS lists...")
         try:
-            # V6 restart list command
-            subprocess.run(["pihole", "restartdns", "reload-lists"], check=False)
+            # Pi-hole v6: recarrega as listas sem limpar o cache nem reiniciar o DNS
+            subprocess.run(["pihole", "reloadlists"], check=False)
         except Exception as e:
              print(f"[{datetime.datetime.now()}] Failed to restart DNS: {e}")
 

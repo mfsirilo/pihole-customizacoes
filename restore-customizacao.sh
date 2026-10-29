@@ -3,18 +3,39 @@
 
 ADMIN=/var/www/html/admin
 BACKUP=/root
+PATCH="$BACKUP/minha-customizacao.patch"
 
 set -e
 
 echo "Verificando patch..."
-if ! git -C "$ADMIN" apply --check "$BACKUP/minha-customizacao.patch" 2>/dev/null; then
-    echo "ERRO: O patch tem conflitos com a versão atual do Pi-hole."
-    echo "Verifique manualmente antes de continuar."
-    exit 1
-fi
+if git -C "$ADMIN" apply --check "$PATCH" 2>/dev/null; then
+    echo "Aplicando patch..."
+    git -C "$ADMIN" apply "$PATCH"
+else
+    # O Pi-hole mudou trechos próximos às customizações. A mesclagem em 3 vias
+    # usa a versão original dos arquivos (pelo hash no patch) para encaixar as
+    # mudanças. Busca as tags do upstream para garantir que essa versão exista.
+    echo "Aplicação simples falhou. Tentando mesclagem em 3 vias..."
+    git -C "$ADMIN" fetch --tags -q origin 2>/dev/null || true
+    FILES=$(grep '^+++ b/' "$PATCH" | sed 's|^+++ b/||')
 
-echo "Aplicando patch..."
-git -C "$ADMIN" apply "$BACKUP/minha-customizacao.patch"
+    if git -C "$ADMIN" apply --3way "$PATCH" \
+        && ! git -C "$ADMIN" grep -q -e '^<<<<<<< ' -e '^>>>>>>> ' -- $FILES; then
+        # --3way deixa as mudanças no index; mantém só na árvore de trabalho
+        git -C "$ADMIN" reset -q
+        echo "Mesclagem em 3 vias aplicada sem conflitos."
+        echo "Revise com: git -C $ADMIN diff"
+        echo "Se estiver tudo certo, atualize o patch salvo:"
+        echo "  git -C $ADMIN diff > $PATCH"
+    else
+        # Desfaz qualquer mesclagem parcial, deixando os arquivos como o upstream
+        git -C "$ADMIN" reset -q
+        git -C "$ADMIN" checkout -- $FILES
+        echo "ERRO: O patch tem conflitos com a versão atual do Pi-hole."
+        echo "Nada foi alterado. Verifique manualmente antes de continuar."
+        exit 1
+    fi
+fi
 
 echo "Copiando arquivos novos..."
 cp "$BACKUP/api_schedules.lp"    "$ADMIN/api_schedules.lp"

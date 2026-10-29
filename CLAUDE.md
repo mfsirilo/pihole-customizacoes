@@ -19,7 +19,7 @@ There are two types of customizations:
 bash /root/restore-customizacao.sh
 ```
 
-This script checks with `git apply --check` first and aborts if there are conflicts.
+This script tries a plain `git apply` first; if that fails it fetches upstream tags and retries with `git apply --3way`. If the 3-way merge leaves conflicts it rolls the files back to upstream and aborts.
 
 ## Conflict Detection
 
