@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""CLI backend for Pi-hole Panic Mode."""
+
+import datetime
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+
+STATE_FILE = "/etc/pihole/pihole-panic.json"
+DB_FILE = "/etc/pihole/gravity.db"
+PANIC_PREFIX = "[PANIC]"
+
+GOOGLE_ESSENTIAL_REGEX = (
+    r"(^|\.)(google\.com(\.br)?|googleapis\.com|gstatic\.com|"
+    r"googleusercontent\.com|gvt1\.com|gvt2\.com|gvt3\.com|"
+    r"pki\.goog|1e100\.net|android\.com|gmail\.com|googlemail\.com)$"
+)
+INTERNAL_DOMAINS_REGEX = (
+    r"(^|\.)(local|lan|internal|home\.arpa|in-addr\.arpa|ip6\.arpa|"
+    r"pi\.hole)$"
+)
+INTERNAL_SINGLE_LABEL_REGEX = r"^[^.]+$"
+
+DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$")
+
+
+def default_state():
+    return {
+        "active": False,
+        "activated_at": None,
+        "allow_google": True,
+        "allow_internal": True,
+        "whitelist": [],
+        "suspended_allow_ids": [],
+    }
+
+
+def load_state():
+    state = default_state()
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+        if isinstance(loaded, dict):
+            state.update(loaded)
+    if not isinstance(state.get("whitelist"), list):
+        state["whitelist"] = []
+    if not isinstance(state.get("suspended_allow_ids"), list):
+        state["suspended_allow_ids"] = []
+    state["active"] = bool(state.get("active", False))
+    state["allow_google"] = bool(state.get("allow_google", True))
+    state["allow_internal"] = bool(state.get("allow_internal", True))
+    return state
+
+
+def save_state(state):
+    tmp_path = STATE_FILE + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.chmod(tmp_path, 0o644)
+    os.replace(tmp_path, STATE_FILE)
+
+
+def normalize_entry(raw):
+    if raw is None:
+        raise ValueError("Domínio vazio.")
+    entry = raw.strip()
+    if not entry:
+        raise ValueError("Domínio vazio.")
+
+    if entry.lower().startswith("regex:"):
+        pattern = entry[6:].strip()
+        if not pattern:
+            raise ValueError("Expressão regular vazia após 'regex:'.")
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise ValueError(f"Expressão regular inválida: {exc}")
+        return "regex:" + pattern
+
+    entry = entry.lower()
+    entry = re.sub(r"^https?://", "", entry)
+    entry = entry.split("/", 1)[0].split(":", 1)[0]
+    while entry.startswith("*."):
+        entry = entry[2:]
+    entry = entry.strip(".")
+
+    if not entry or len(entry) > 253 or not DOMAIN_RE.match(entry):
+        raise ValueError(f"Domínio inválido: {raw}")
+    return entry
+
+
+def get_group_ids(cursor):
+    cursor.execute('SELECT id FROM "group" ORDER BY id')
+    rows = [r[0] for r in cursor.fetchall()]
+    return rows if rows else [0]
+
+
+def link_rule_all_groups(cursor, domainlist_id, group_ids):
+    for gid in group_ids:
+        cursor.execute(
+            "INSERT OR IGNORE INTO domainlist_by_group (domainlist_id, group_id) VALUES (?, ?)",
+            (domainlist_id, gid),
+        )
+
+
+def insert_panic_rule(cursor, rule_type, domain, comment, group_ids):
+    cursor.execute(
+        "SELECT id, comment FROM domainlist WHERE domain = ? AND type = ?",
+        (domain, rule_type),
+    )
+    existing = cursor.fetchone()
+    if existing:
+        rule_id = existing[0]
+        cursor.execute(
+            "UPDATE domainlist SET enabled = 1, date_modified = (cast(strftime('%s', 'now') as int)) WHERE id = ?",
+            (rule_id,),
+        )
+        link_rule_all_groups(cursor, rule_id, group_ids)
+        return rule_id
+
+    cursor.execute(
+        "INSERT INTO domainlist (type, domain, enabled, comment) VALUES (?, ?, 1, ?)",
+        (rule_type, domain, comment),
+    )
+    rule_id = cursor.lastrowid
+    link_rule_all_groups(cursor, rule_id, group_ids)
+    return rule_id
+
+
+def clear_panic_rules(cursor):
+    cursor.execute("DELETE FROM domainlist WHERE comment LIKE ?", (f"{PANIC_PREFIX}%",))
+
+
+def apply_panic_rules(cursor, state):
+    clear_panic_rules(cursor)
+    group_ids = get_group_ids(cursor)
+
+    # Global block-all regex deny (type = 3)
+    insert_panic_rule(cursor, 3, ".*", f"{PANIC_PREFIX} Block all traffic", group_ids)
+
+    # Presets (type = 2: regex allow)
+    if state.get("allow_google", True):
+        insert_panic_rule(
+            cursor,
+            2,
+            GOOGLE_ESSENTIAL_REGEX,
+            f"{PANIC_PREFIX} Preset: Google Essential",
+            group_ids,
+        )
+
+    if state.get("allow_internal", True):
+        insert_panic_rule(
+            cursor,
+            2,
+            INTERNAL_DOMAINS_REGEX,
+            f"{PANIC_PREFIX} Preset: Internal Services",
+            group_ids,
+        )
+        insert_panic_rule(
+            cursor,
+            2,
+            INTERNAL_SINGLE_LABEL_REGEX,
+            f"{PANIC_PREFIX} Preset: Internal Single-Label Hosts",
+            group_ids,
+        )
+
+    # Custom panic whitelist
+    plain_domains = []
+    regex_entries = []
+    for item in state.get("whitelist", []):
+        if item.startswith("regex:"):
+            regex_entries.append(item[6:])
+        else:
+            plain_domains.append(item)
+
+    chunk_size = 50
+    for idx in range(0, len(plain_domains), chunk_size):
+        chunk = plain_domains[idx : idx + chunk_size]
+        escaped = "|".join(d.replace(".", r"\.") for d in chunk)
+        regex_pattern = rf"(^|\.)({escaped})$"
+        chunk_num = (idx // chunk_size) + 1
+        insert_panic_rule(
+            cursor,
+            2,
+            regex_pattern,
+            f"{PANIC_PREFIX} Custom whitelist #{chunk_num}",
+            group_ids,
+        )
+
+    for rpat in regex_entries:
+        insert_panic_rule(cursor, 2, rpat, f"{PANIC_PREFIX} Custom regex", group_ids)
+
+
+def reload_pihole():
+    res = subprocess.run(["pihole", "reloadlists"], capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(f"Falha ao recarregar listas: {res.stderr.strip() or res.stdout.strip()}")
+
+
+def build_status_payload(state):
+    conn = sqlite3.connect(DB_FILE, timeout=15)
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT COUNT(*) FROM "group"')
+        group_count = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM domainlist WHERE comment LIKE ?", (f"{PANIC_PREFIX}%",))
+        panic_rules_count = cur.fetchone()[0]
+    finally:
+        conn.close()
+
+    return {
+        "status": "ok",
+        "active": state["active"],
+        "activated_at": state["activated_at"],
+        "allow_google": state["allow_google"],
+        "allow_internal": state["allow_internal"],
+        "whitelist": state["whitelist"],
+        "suspended_count": len(state["suspended_allow_ids"]),
+        "group_count": group_count,
+        "panic_rules_count": panic_rules_count,
+    }
+
+
+def cmd_status():
+    state = load_state()
+    return build_status_payload(state)
+
+
+def cmd_enable():
+    state = load_state()
+    conn = sqlite3.connect(DB_FILE, timeout=15)
+    try:
+        with conn:
+            cur = conn.cursor()
+            if not state["active"]:
+                cur.execute(
+                    "SELECT id FROM domainlist WHERE type IN (0, 2) AND enabled = 1 "
+                    "AND (comment IS NULL OR comment NOT LIKE ?)",
+                    (f"{PANIC_PREFIX}%",),
+                )
+                suspended_ids = [r[0] for r in cur.fetchall()]
+                state["suspended_allow_ids"] = suspended_ids
+                if suspended_ids:
+                    placeholders = ",".join("?" for _ in suspended_ids)
+                    cur.execute(
+                        f"UPDATE domainlist SET enabled = 0, "
+                        f"date_modified = (cast(strftime('%s', 'now') as int)) "
+                        f"WHERE id IN ({placeholders})",
+                        suspended_ids,
+                    )
+
+            apply_panic_rules(cur, state)
+    finally:
+        conn.close()
+
+    state["active"] = True
+    if not state.get("activated_at"):
+        state["activated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    save_state(state)
+    reload_pihole()
+    payload = build_status_payload(state)
+    payload["message"] = "Modo Pânico ATIVADO. Apenas Google essencial, serviços internos e whitelist do pânico estão liberados."
+    return payload
+
+
+def cmd_disable():
+    state = load_state()
+    suspended_ids = state.get("suspended_allow_ids", [])
+    conn = sqlite3.connect(DB_FILE, timeout=15)
+    try:
+        with conn:
+            cur = conn.cursor()
+            clear_panic_rules(cur)
+            if suspended_ids:
+                placeholders = ",".join("?" for _ in suspended_ids)
+                cur.execute(
+                    f"UPDATE domainlist SET enabled = 1, "
+                    f"date_modified = (cast(strftime('%s', 'now') as int)) "
+                    f"WHERE id IN ({placeholders})",
+                    suspended_ids,
+                )
+    finally:
+        conn.close()
+
+    state["active"] = False
+    state["activated_at"] = None
+    state["suspended_allow_ids"] = []
+    save_state(state)
+    reload_pihole()
+    payload = build_status_payload(state)
+    payload["message"] = "Modo Pânico DESATIVADO. Tráfego e whitelist originais restaurados."
+    return payload
+
+
+def cmd_add(raw_domain):
+    entry = normalize_entry(raw_domain)
+    state = load_state()
+    if entry in state["whitelist"]:
+        payload = build_status_payload(state)
+        payload["message"] = f"'{entry}' já está na whitelist do Modo Pânico."
+        return payload
+
+    state["whitelist"].append(entry)
+    save_state(state)
+
+    if state["active"]:
+        conn = sqlite3.connect(DB_FILE, timeout=15)
+        try:
+            with conn:
+                cur = conn.cursor()
+                apply_panic_rules(cur, state)
+        finally:
+            conn.close()
+        reload_pihole()
+
+    payload = build_status_payload(state)
+    payload["message"] = f"'{entry}' adicionado à whitelist do Modo Pânico."
+    return payload
+
+
+def cmd_remove(raw_domain):
+    entry = normalize_entry(raw_domain)
+    state = load_state()
+    if entry not in state["whitelist"]:
+        raw_clean = raw_domain.strip()
+        if raw_clean in state["whitelist"]:
+            entry = raw_clean
+        else:
+            raise ValueError(f"'{entry}' não encontrado na whitelist do Modo Pânico.")
+
+    state["whitelist"] = [item for item in state["whitelist"] if item != entry]
+    save_state(state)
+
+    if state["active"]:
+        conn = sqlite3.connect(DB_FILE, timeout=15)
+        try:
+            with conn:
+                cur = conn.cursor()
+                apply_panic_rules(cur, state)
+        finally:
+            conn.close()
+        reload_pihole()
+
+    payload = build_status_payload(state)
+    payload["message"] = f"'{entry}' removido da whitelist do Modo Pânico."
+    return payload
+
+
+def cmd_set_presets(google_flag, internal_flag):
+    if google_flag not in ("0", "1") or internal_flag not in ("0", "1"):
+        raise ValueError("Valores de preset devem ser 0 ou 1.")
+    state = load_state()
+    state["allow_google"] = (google_flag == "1")
+    state["allow_internal"] = (internal_flag == "1")
+    save_state(state)
+
+    if state["active"]:
+        conn = sqlite3.connect(DB_FILE, timeout=15)
+        try:
+            with conn:
+                cur = conn.cursor()
+                apply_panic_rules(cur, state)
+        finally:
+            conn.close()
+        reload_pihole()
+
+    payload = build_status_payload(state)
+    payload["message"] = "Presets atualizados."
+    return payload
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(json.dumps({"status": "error", "message": "Uso: pihole-panic <status|enable|disable|add|remove|set-presets>"}))
+        sys.exit(1)
+
+    cmd = sys.argv[1]
+    try:
+        if cmd == "status":
+            out = cmd_status()
+        elif cmd == "enable":
+            out = cmd_enable()
+        elif cmd == "disable":
+            out = cmd_disable()
+        elif cmd == "add" and len(sys.argv) >= 3:
+            out = cmd_add(sys.argv[2])
+        elif cmd == "remove" and len(sys.argv) >= 3:
+            out = cmd_remove(sys.argv[2])
+        elif cmd == "set-presets" and len(sys.argv) >= 4:
+            out = cmd_set_presets(sys.argv[2], sys.argv[3])
+        else:
+            raise ValueError("Comando ou argumentos inválidos.")
+
+        print(json.dumps(out, ensure_ascii=False))
+    except Exception as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

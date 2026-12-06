@@ -72,6 +72,8 @@ end
 if action ~= "" and user ~= "" then
     if not mg.request_info.is_authenticated then
         json_response = '{"status":"error", "message":"Not authorized."}'
+    elseif not user:match("^[a-zA-Z0-9_%-]+$") then
+        json_response = '{"status":"error", "message":"Invalid client name."}'
     else
         if action == "disable" and user then
             local f = io.popen("cd /tmp && sudo pivpn -off " .. user .. " 2>/dev/null")

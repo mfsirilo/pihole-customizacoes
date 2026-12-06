@@ -15,6 +15,7 @@ Arquivos de customização do Pi-hole para restauração após `pihole -up`.
 - `api_schedules.lp` + `schedules_backend.lp` + `groups-schedules.lp` — agendamentos de grupos
 - `groups-schedules.js` — frontend dos agendamentos
 - `vpn.lp` + `vpn.js` — painel VPN
+- `panic.lp` + `panic.js` + `pihole-panic` — Modo Pânico (bloqueio global com whitelist emergencial)
 
 ## Como restaurar após `pihole -up`
 
@@ -28,6 +29,8 @@ bash /root/restore-customizacao.sh
 git -C /var/www/html/admin diff > /root/pihole-customizacoes/minha-customizacao.patch
 cp /var/www/html/admin/api_schedules.lp /root/pihole-customizacoes/
 cp /var/www/html/admin/scripts/js/vpn.js /root/pihole-customizacoes/
+cp /var/www/html/admin/panic.lp /root/pihole-customizacoes/
+cp /var/www/html/admin/scripts/js/panic.js /root/pihole-customizacoes/
 # etc.
 git -C /root/pihole-customizacoes add -A && git -C /root/pihole-customizacoes commit -m "atualiza customizações"
 git -C /root/pihole-customizacoes push

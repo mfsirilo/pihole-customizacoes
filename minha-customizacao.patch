@@ -721,7 +721,7 @@ index 2b7138e9..652a82c6
 diff --git a/scripts/lua/sidebar.lp b/scripts/lua/sidebar.lp
 old mode 100644
 new mode 100755
-index 874ac4ba..29a29d3e
+index 874ac4ba..006d2603
 --- a/scripts/lua/sidebar.lp
 +++ b/scripts/lua/sidebar.lp
 @@ -83,6 +83,12 @@
@@ -737,7 +737,35 @@ index 874ac4ba..29a29d3e
  
                  <li class="header text-uppercase">DNS Control</li>
                  <!-- Enable/Disable Blocking -->
-@@ -252,6 +258,12 @@
+@@ -130,6 +136,27 @@
+                         </span>
+                     </a>
+                 </li>
++                <!-- Panic Mode -->
++                <?
++                local panic_active = false
++                local pf = io.open("/etc/pihole/pihole-panic.json", "r")
++                if pf then
++                    local pc = pf:read("*a") or ""
++                    pf:close()
++                    if pc:match('"active"%s*:%s*true') then
++                        panic_active = true
++                    end
++                end
++                ?>
++                <li id="pihole-panic-nav" class="menu-dns<? if scriptname == 'panic' or scriptname == 'panic.lp' then ?> active<? end ?>">
++                    <a href="<?=webhome?>panic">
++                        <i class="fa fa-fw menu-icon fa-exclamation-triangle text-red"></i>
++                        <span>Panic Mode</span>
++                        <span class="pull-right-container">
++                            <small id="panic-sidebar-badge" class="label pull-right bg-red"<? if not panic_active then ?> style="display:none;"<? end ?>>ON</small>
++                        </span>
++                    </a>
++                </li>
+                 <li class="header text-uppercase">System</li>
+                 <!-- Settings -->
+                 <li class="menu-system treeview<? if startsWith(scriptname, 'settings/') then ?> active<? end ?>">
+@@ -252,6 +279,12 @@
                                  <i class="fa fa-fw menu-icon fa-network-wired"></i> <span>Network</span>
                              </a>
                          </li>

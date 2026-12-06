@@ -44,5 +44,7 @@ cp "$BACKUP/schedules_backend.lp" "$ADMIN/schedules_backend.lp"
 cp "$BACKUP/groups-schedules.js" "$ADMIN/scripts/js/groups-schedules.js"
 cp "$BACKUP/vpn.js"              "$ADMIN/scripts/js/vpn.js"
 cp "$BACKUP/vpn.lp"              "$ADMIN/vpn.lp"
+cp "$BACKUP/panic.js"            "$ADMIN/scripts/js/panic.js"
+cp "$BACKUP/panic.lp"            "$ADMIN/panic.lp"
 
 echo "Pronto! Customizações restauradas."

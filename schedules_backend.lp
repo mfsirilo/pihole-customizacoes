@@ -1,4 +1,8 @@
 <?
+if not mg.request_info.is_authenticated then
+    mg.write('{"error": "Not authorized."}')
+    return
+end
 -- Simple endpoint to Read/Write the schedules JSON file
 local filename = "/etc/pihole/pihole-schedules.json"
 

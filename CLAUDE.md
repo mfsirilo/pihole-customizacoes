@@ -11,7 +11,7 @@ Backup of Pi-hole web admin customizations for the server at `/var/www/html/admi
 There are two types of customizations:
 
 - **`minha-customizacao.patch`** — a `git diff` of modifications to existing Pi-hole files (`queries.lp`, `scripts/js/queries.js`, `scripts/js/groups-domains.js`, `scripts/js/utils.js`, `scripts/lua/sidebar.lp`)
-- **New files** (`vpn.lp`, `vpn.js`, `groups-schedules.lp`, `groups-schedules.js`, `api_schedules.lp`, `schedules_backend.lp`) — copied directly to `/var/www/html/admin/` and `scripts/js/`
+- **New files** (`vpn.lp`, `vpn.js`, `panic.lp`, `panic.js`, `groups-schedules.lp`, `groups-schedules.js`, `api_schedules.lp`, `schedules_backend.lp`) — copied directly to `/var/www/html/admin/` and `scripts/js/`
 
 ## After `pihole -up`
 
@@ -35,6 +35,9 @@ cp /var/www/html/admin/groups-schedules.lp       /root/pihole-customizacoes/
 cp /var/www/html/admin/scripts/js/groups-schedules.js /root/pihole-customizacoes/
 cp /var/www/html/admin/api_schedules.lp          /root/pihole-customizacoes/
 cp /var/www/html/admin/schedules_backend.lp      /root/pihole-customizacoes/
+cp /var/www/html/admin/panic.lp                  /root/pihole-customizacoes/
+cp /var/www/html/admin/scripts/js/panic.js       /root/pihole-customizacoes/
+cp /usr/local/bin/pihole-panic                   /root/pihole-customizacoes/
 git -C /root/pihole-customizacoes add -A && git -C /root/pihole-customizacoes commit -m "atualiza customizações"
 git -C /root/pihole-customizacoes push
 ```
@@ -48,6 +51,8 @@ These files live on the server but are not tracked here:
 - `/etc/update-motd.d/99-pihole-patch-warn` — SSH login warning
 - `/etc/sudoers.d/pivpn-web` — sudo rules for the pihole web user
 - `/usr/local/bin/wg-showconf` — wrapper script used by vpn.lp to read client configs (replaces wildcard sudo rule)
+- `/usr/local/bin/pihole-panic` — CLI backend for Panic Mode (writes `/etc/pihole/pihole-panic.json` and `[PANIC]` rules in `gravity.db`)
+- `/etc/sudoers.d/pihole-panic` — sudo rule allowing `pihole` to run `/usr/local/bin/pihole-panic`
 
 ## Sudoers (`/etc/sudoers.d/pivpn-web`)
 
